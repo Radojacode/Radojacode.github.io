@@ -31,7 +31,7 @@ button.alt{color:#d1d4dc;background:#161c25;border:1px solid #2e3845}button:disa
 // Google Sheet, once per version, and stays on this phone together with the sheet link.
 (function () {
   "use strict";
-  const V = "1.0", CFG = "trapp.sheet", STORE = "trapp-page", LIB = /<script src="(https:\/\/unpkg\.com\/lightweight-charts@[\d.]+\/[\w./-]+\.js)"[^>]*><\/script>/;
+  const V = "1.1", CFG = "trapp.sheet", STORE = "trapp-page", LIB = /<script src="(https:\/\/unpkg\.com\/lightweight-charts@[\d.]+\/[\w./-]+\.js)"[^>]*><\/script>/;
   const main = () => document.getElementById("main");
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const readCfg = () => { try { const c = JSON.parse(localStorage.getItem(CFG)); return c && c.url && c.key ? c : null; } catch (e) { return null; } };
@@ -82,8 +82,18 @@ button.alt{color:#d1d4dc;background:#161c25;border:1px solid #2e3845}button:disa
   const reload = () => { let w = window; try { if (window.top.location.origin === location.origin) w = window.top; } catch (e) { /* */ } w.location.reload(); };
   function open(html) {
     window.google = { script: { run: runner(null, null), url: { getLocation: f => setTimeout(() => f({ parameter: { k: cfg.key }, parameters: { k: [cfg.key] }, hash: "" }), 0) } } };
-    window.TRL_APP = { v: V, check: () => ask({ fn: "ver" }), update: () => download().then(reload), reset: () => { try { localStorage.removeItem(CFG); } catch (e) { /* */ } reload(); } };
+    window.TRL_APP = { v: V, check: () => ask({ fn: "ver" }), update: () => (ready ? Promise.resolve() : download()).then(reload), reset: () => { try { localStorage.removeItem(CFG); } catch (e) { /* */ } reload(); } };
     document.open(); document.write(html); document.close();
+    if (window.top === window) { setTimeout(() => look(html), 8000); setInterval(() => look(html), 30 * 60000); }
+  }
+  // updates by themselves: a newer page in the sheet is fetched behind the open one and used at the next opening. The
+  // open chart is never reloaded. This runs here, not in the page, so a page that fails can still be replaced
+  let ready = false, looking = false;
+  async function look(html) {
+    if (ready || looking || document.hidden) return;
+    looking = true;
+    try { const mine = (/<meta name="trl-build" content="([^"]*)"/.exec(html) || [])[1] || "", v = await ask({ fn: "ver" }); if (v && v > mine) { await download(); ready = true; } } catch (e) { /* next time */ }
+    looking = false;
   }
 
   const standalone = () => matchMedia("(display-mode: standalone)").matches || matchMedia("(display-mode: fullscreen)").matches || navigator.standalone === true;
@@ -106,7 +116,7 @@ button.alt{color:#d1d4dc;background:#161c25;border:1px solid #2e3845}button:disa
     };
     go.addEventListener("click", run); inp.addEventListener("keydown", e => { if (e.key === "Enter") run(); });
   }
-  const why = e => e.message === "wrong key" ? "Your sheet says the key in that link is wrong." : e.message + (e.net || e.old ? " Check the connection, and that the 1.80.0 sheet update is approved." : "");
+  const why = e => e.message === "wrong key" ? "Your sheet says the key in that link is wrong." : e.message + (e.net || e.old ? " Check the connection, and that the latest sheet update is approved." : "");
   async function start() {
     if (!cfg) return form();
     const h = await kept();
