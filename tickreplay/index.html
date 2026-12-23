@@ -31,7 +31,7 @@ button.alt{color:#d1d4dc;background:#161c25;border:1px solid #2e3845}button:disa
 // Google Sheet, once per version, and stays on this phone together with the sheet link.
 (function () {
   "use strict";
-  const V = "1.2", CFG = "trapp.sheet", STORE = "trapp-page", LIB = /<script src="(https:\/\/unpkg\.com\/lightweight-charts@[\d.]+\/[\w./-]+\.js)"[^>]*><\/script>/;
+  const V = "1.3", CFG = "trapp.sheet", STORE = "trapp-page", LIB = /<script src="(https:\/\/unpkg\.com\/lightweight-charts@[\d.]+\/[\w./-]+\.js)"[^>]*><\/script>/;
   const main = () => document.getElementById("main");
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const readCfg = () => { try { const c = JSON.parse(localStorage.getItem(CFG)); return c && c.url && c.key ? c : null; } catch (e) { return null; } };
@@ -82,7 +82,15 @@ button.alt{color:#d1d4dc;background:#161c25;border:1px solid #2e3845}button:disa
     return t[k];
   } });
   const reload = () => { let w = window; try { if (window.top.location.origin === location.origin) w = window.top; } catch (e) { /* */ } w.location.reload(); };
+  // Android: text on a chart can come out blank when the graphics chip draws it (empty price tags on a Samsung,
+  // 2026-12-23). The canvases on the page are drawn by the processor instead; pictures made off the page are left alone
+  function plainCanvas() {
+    if (!/Android/.test(navigator.userAgent)) return;
+    const get = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, o) { return kind === "2d" && this.isConnected ? get.call(this, kind, Object.assign({}, o, { willReadFrequently: true })) : get.apply(this, arguments); };
+  }
   function open(html) {
+    plainCanvas();
     window.google = { script: { run: runner(null, null), url: { getLocation: f => setTimeout(() => f({ parameter: { k: cfg.key }, parameters: { k: [cfg.key] }, hash: "" }), 0) } } };
     window.TRL_APP = { v: V, check: () => ask({ fn: "ver" }), update: () => (ready ? Promise.resolve() : download()).then(reload), reset: () => { try { localStorage.removeItem(CFG); } catch (e) { /* */ } reload(); } };
     document.open(); document.write(html); document.close();
