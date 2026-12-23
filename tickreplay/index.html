@@ -31,7 +31,7 @@ button.alt{color:#d1d4dc;background:#161c25;border:1px solid #2e3845}button:disa
 // Google Sheet, once per version, and stays on this phone together with the sheet link.
 (function () {
   "use strict";
-  const V = "1.1", CFG = "trapp.sheet", STORE = "trapp-page", LIB = /<script src="(https:\/\/unpkg\.com\/lightweight-charts@[\d.]+\/[\w./-]+\.js)"[^>]*><\/script>/;
+  const V = "1.2", CFG = "trapp.sheet", STORE = "trapp-page", LIB = /<script src="(https:\/\/unpkg\.com\/lightweight-charts@[\d.]+\/[\w./-]+\.js)"[^>]*><\/script>/;
   const main = () => document.getElementById("main");
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const readCfg = () => { try { const c = JSON.parse(localStorage.getItem(CFG)); return c && c.url && c.key ? c : null; } catch (e) { return null; } };
@@ -53,6 +53,8 @@ button.alt{color:#d1d4dc;background:#161c25;border:1px solid #2e3845}button:disa
       txt = await r.text();
     } catch (e) { const x = new Error(navigator.onLine === false ? "This phone is offline." : "No answer from your sheet."); x.net = true; throw x; } finally { clearTimeout(t); }
     let j; try { j = JSON.parse(txt); } catch (e) { const x = new Error("Your sheet answered, but its script does not know the phone app yet."); x.old = true; throw x; }
+    // a sheet script from before the phone app takes the request for something else and answers "bad secret"
+    if (j && !j.ok && /^bad secret$/i.test(j.error || "")) { const x = new Error("Your link is right, but your sheet still runs the old script."); x.old2 = true; throw x; }
     if (!j || !j.ok) throw new Error(j && j.error || "Your sheet refused the request.");
     return j.data;
   }
@@ -116,7 +118,7 @@ button.alt{color:#d1d4dc;background:#161c25;border:1px solid #2e3845}button:disa
     };
     go.addEventListener("click", run); inp.addEventListener("keydown", e => { if (e.key === "Enter") run(); });
   }
-  const why = e => e.message === "wrong key" ? "Your sheet says the key in that link is wrong." : e.message + (e.net || e.old ? " Check the connection, and that the latest sheet update is approved." : "");
+  const why = e => e.message === "wrong key" ? "Your sheet says the key in that link is wrong." : e.old2 ? e.message + " On the PC: open TickReplay, press Approve and update, tap Approve in the e-mail, wait a minute, then press Connect again." : e.message + (e.net || e.old ? " Check the connection, and that the latest sheet update is approved." : "");
   async function start() {
     if (!cfg) return form();
     const h = await kept();
