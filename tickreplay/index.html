@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>TickReplay</title>
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0b1016">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="TickReplay">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+html,body{margin:0;height:100%;background:#0b0f14;color:#d1d4dc;font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+#box{box-sizing:border-box;max-width:460px;margin:0 auto;padding:18vh 20px 30px}
+h1{font-size:22px;margin:0 0 6px}p{margin:8px 0;color:#9aa6b5}b{color:#d1d4dc}
+input{box-sizing:border-box;width:100%;font:16px system-ui;color:#d1d4dc;background:#161c25;border:1px solid #2e3845;border-radius:8px;padding:12px;margin:10px 0}
+button{font:600 16px system-ui;color:#111;background:#f0b429;border:0;border-radius:8px;padding:12px 18px;margin:4px 8px 4px 0}
+button.alt{color:#d1d4dc;background:#161c25;border:1px solid #2e3845}button:disabled{opacity:.6}
+.bad{color:#ef5350}[hidden]{display:none}
+</style>
+</head>
+<body>
+<div id="box"><h1>TickReplay</h1><div id="main"><p>Opening…</p></div></div>
+<script>
+// Start page of the TickReplay phone app. It holds no data of its own: the page it opens comes from the user's own
+// Google Sheet, once per version, and stays on this phone together with the sheet link.
+(function () {
+  "use strict";
+  const V = "1.0", CFG = "trapp.sheet", STORE = "trapp-page", LIB = /<script src="(https:\/\/unpkg\.com\/lightweight-charts@[\d.]+\/[\w./-]+\.js)"[^>]*><\/script>/;
+  const main = () => document.getElementById("main");
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const readCfg = () => { try { const c = JSON.parse(localStorage.getItem(CFG)); return c && c.url && c.key ? c : null; } catch (e) { return null; } };
+  let cfg = readCfg();
+
+  // the sheet link -> its address and its key; the key only ever travels inside a request, never in an address
+  function parseLink(t) {
+    const m = /https:\/\/script\.google\.com\/(?:a\/)?(?:[\w.-]+\/)?(?:macros\/)(?:[\w.-]+\/)?s\/([\w-]{20,})\/exec\?([^\s#]+)/.exec(String(t || "").trim());
+    const k = m && new URLSearchParams(m[2]).get("k");
+    return k ? { url: "https://script.google.com/macros/s/" + m[1] + "/exec", key: k } : null;
+  }
+  async function ask(body, c) {
+    c = c || cfg;
+    const ab = new AbortController(), t = setTimeout(() => ab.abort(), 90000);
+    let txt;
+    try {
+      const r = await fetch(c.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(Object.assign({ kind: "app", key: c.key }, body)),
+        credentials: "omit", referrerPolicy: "no-referrer", redirect: "follow", signal: ab.signal });
+      txt = await r.text();
+    } catch (e) { const x = new Error(navigator.onLine === false ? "This phone is offline." : "No answer from your sheet."); x.net = true; throw x; } finally { clearTimeout(t); }
+    let j; try { j = JSON.parse(txt); } catch (e) { const x = new Error("Your sheet answered, but its script does not know the phone app yet."); x.old = true; throw x; }
+    if (!j || !j.ok) throw new Error(j && j.error || "Your sheet refused the request.");
+    return j.data;
+  }
+
+  // the page, kept on this phone. The chart library is put inside it, so opening needs nothing but the prices
+  const slot = () => new URL("kept-page", location.origin + location.pathname.replace(/[^/]*$/, "")).href;
+  const kept = async () => { try { const r = await (await caches.open(STORE)).match(slot()); return r ? await r.text() : null; } catch (e) { return null; } };
+  async function download() {
+    const p = await ask({ fn: "page" });
+    if (!p || !/<meta name="trl-build"/.test(p.html || "")) throw new Error("Your sheet sent no page.");
+    let h = p.html.replace(/<link rel="(?:icon|apple-touch-icon|manifest)"[^>]*>\s*/g, "");
+    const m = LIB.exec(h);
+    if (m) try { const r = await fetch(m[1], { credentials: "omit" }), js = r.ok ? await r.text() : ""; if (js.length > 50000 && !/<\/script/i.test(js)) h = h.replace(m[0], () => "<script>" + js + "<\/script>"); } catch (e) { /* the page loads it itself */ }
+    h = h.replace("<head>", () => '<head><link rel="manifest" href="manifest.webmanifest"><link rel="icon" type="image/png" href="icon-192.png"><link rel="apple-touch-icon" href="icon-180.png"><meta name="referrer" content="no-referrer"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black">');
+    try { await (await caches.open(STORE)).put(slot(), new Response(h, { headers: { "Content-Type": "text/html;charset=utf-8" } })); } catch (e) { /* no storage: it is fetched again next time */ }
+    return h;
+  }
+
+  // what the page expects from Google's own frame, sent to the sheet as requests instead
+  const runner = (ok, bad) => new Proxy({}, { get(t, k) {
+    if (k === "withSuccessHandler") return f => runner(f, bad);
+    if (k === "withFailureHandler") return f => runner(ok, f);
+    if (k === "withUserObject") return () => runner(ok, bad);
+    if (typeof k === "string" && /^TRL_\w+$/.test(k)) return (...a) => { ask({ fn: "run", call: k, args: a }).then(r => { if (ok) ok(r); }, e => { if (bad) bad(e); else console.warn(k + ": " + e.message); }); };
+    return t[k];
+  } });
+  const reload = () => { let w = window; try { if (window.top.location.origin === location.origin) w = window.top; } catch (e) { /* */ } w.location.reload(); };
+  function open(html) {
+    window.google = { script: { run: runner(null, null), url: { getLocation: f => setTimeout(() => f({ parameter: { k: cfg.key }, parameters: { k: [cfg.key] }, hash: "" }), 0) } } };
+    window.TRL_APP = { v: V, check: () => ask({ fn: "ver" }), update: () => download().then(reload), reset: () => { try { localStorage.removeItem(CFG); } catch (e) { /* */ } reload(); } };
+    document.open(); document.write(html); document.close();
+  }
+
+  const standalone = () => matchMedia("(display-mode: standalone)").matches || matchMedia("(display-mode: fullscreen)").matches || navigator.standalone === true;
+  const iphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  function form(msg) {
+    main().innerHTML = (standalone() ? "" : iphone
+      ? "<p><b>First add it to your home screen:</b> Share button, then \"Add to Home Screen\". Open it from there and paste your link in that window: an iPhone keeps the two apart.</p>"
+      : "<p><b>For full screen:</b> browser menu, then \"Add to Home screen\" (or \"Install app\"), and open it from the icon.</p>") +
+      '<p>Paste the TickReplay link you use on this phone now (it starts with script.google.com). It is kept on this phone only.</p>' +
+      '<input id="lnk" type="text" inputmode="url" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://script.google.com/…" aria-label="Your TickReplay link">' +
+      '<button id="go">Connect</button><p id="msg" class="bad" role="alert"></p>';
+    const m = document.getElementById("msg"), go = document.getElementById("go"), inp = document.getElementById("lnk");
+    if (msg) m.textContent = msg;
+    const run = async () => {
+      const c = parseLink(inp.value);
+      if (!c) { m.textContent = "That is not the whole link: it has /exec?k= and your key in it."; return; }
+      go.disabled = true; m.textContent = ""; go.textContent = "Asking your sheet…";
+      try { await ask({ fn: "ver" }, c); cfg = c; try { localStorage.setItem(CFG, JSON.stringify(c)); } catch (e) { /* private window: this visit only */ } start(); }
+      catch (e) { go.disabled = false; go.textContent = "Connect"; m.textContent = why(e); }
+    };
+    go.addEventListener("click", run); inp.addEventListener("keydown", e => { if (e.key === "Enter") run(); });
+  }
+  const why = e => e.message === "wrong key" ? "Your sheet says the key in that link is wrong." : e.message + (e.net || e.old ? " Check the connection, and that the 1.80.0 sheet update is approved." : "");
+  async function start() {
+    if (!cfg) return form();
+    const h = await kept();
+    if (h) return open(h);
+    main().innerHTML = "<p>Getting the page from your sheet. This happens once per version and takes a few seconds…</p>";
+    let page;
+    try { page = await download(); } catch (e) {
+      main().innerHTML = '<p class="bad">' + esc(why(e)) + '</p><button id="again">Try again</button><button id="other" class="alt">Enter the link again</button>';
+      document.getElementById("again").addEventListener("click", start);
+      document.getElementById("other").addEventListener("click", () => form());
+      return;
+    }
+    open(page);
+  }
+  if ("serviceWorker" in navigator && window.top === window) navigator.serviceWorker.register("sw.js").catch(() => {});
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
+})();
+</script>
+</body>
+</html>
